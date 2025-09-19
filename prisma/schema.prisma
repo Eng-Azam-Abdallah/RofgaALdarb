@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  name              String
+  passwordHash      String
+  emailVerified     Boolean  @default(false)
+  twoFactorSecret   String?
+  twoFactorEnabled  Boolean  @default(false)
+  backupCodes       String?  // JSON array of backup codes
+  avatar            String?
+  locale            String   @default("ar")
+  timezone          String   @default("Asia/Riyadh")
+  currency          String   @default("YER")
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  groupMemberships  GroupMember[]
+  createdGroups     Group[]       @relation("GroupCreator")
+  expenses          Expense[]
+  expenseParticipants ExpenseParticipant[]
+  expenseSplits     ExpenseSplit[]
+  notifications      Notification[]
+  sessions           Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  ipAddress    String?
+  userAgent    String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  currency    String   @default("YER")
+  isActive    Boolean  @default(true)
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  creatorId   String
+  creator     User     @relation("GroupCreator", fields: [creatorId], references: [id])
+  members     GroupMember[]
+  expenses    Expense[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  id        String   @id @default(cuid())
+  userId    String
+  groupId   String
+  role      Role     @default(MEMBER)
+  joinedAt  DateTime @default(now())
+  isActive  Boolean  @default(true)
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+  @@map("group_members")
+}
+
+model Expense {
+  id            String            @id @default(cuid())
+  title         String
+  description   String?
+  amount        Float
+  currency      String
+  date          DateTime          @default(now())
+  category      String?
+  isRecurring   Boolean           @default(false)
+  recurringType RecurringType?
+  recurringEnd  DateTime?
+  isDeleted     Boolean           @default(false) // Soft delete
+  deletedAt     DateTime?
+  version       Int               @default(1) // For optimistic locking
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  // Relations
+  groupId       String
+  group         Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidByUserId  String?
+  paidByUser    User?             @relation(fields: [paidByUserId], references: [id])
+  participants  ExpenseParticipant[]
+  splits        ExpenseSplit[]
+
+  @@map("expenses")
+}
+
+model ExpenseParticipant {
+  id          String   @id @default(cuid())
+  expenseId  String
+  userId      String
+  amountPaid  Float
+  createdAt   DateTime @default(now())
+
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("expense_participants")
+}
+
+model ExpenseSplit {
+  id                 String           @id @default(cuid())
+  expenseId         String
+  userId             String
+  amountOwed         Float
+  percentage         Float?           // For percentage-based splits
+  splitType          SplitType
+  createdAt          DateTime         @default(now())
+
+  expense            Expense          @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("expense_splits")
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  userId      String
+  type        NotificationType
+  title       String
+  message     String
+  isRead      Boolean          @default(false)
+  metadata    String?          // JSON for additional data
+  createdAt   DateTime         @default(now())
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// Enums
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum SplitType {
+  EQUAL
+  UNEQUAL
+  PERCENTAGE
+}
+
+enum RecurringType {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum NotificationType {
+  EXPENSE_ADDED
+  EXPENSE_UPDATED
+  EXPENSE_DELETED
+  GROUP_INVITATION
+  DEBT_SETTLEMENT
+  MEMBER_JOINED
+  MEMBER_LEFT
+  GROUP_ARCHIVED
+}
